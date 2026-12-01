@@ -10,9 +10,17 @@ import 'virtual_clock.dart';
 /// discovery, telemetry, or binary request. Login/status keep the firmware's
 /// legacy 4-byte sender-prefix matching scheme.
 class RequestTracker {
-  RequestTracker({required this.clock});
+  RequestTracker({
+    required this.clock,
+    int initialTimestamp = 0,
+    this.onTimestampAdvanced,
+  }) : _lastPacketTimestamp = initialTimestamp;
 
   final VirtualClock clock;
+
+  /// Called whenever a generated timestamp moves the high-water mark forward.
+  /// The owner persists it so it survives a virtual-clock reset or restart.
+  final void Function(int timestamp)? onTimestampAdvanced;
 
   final Map<int, Uint8List> _pendingDiscovery = {};
   final Map<int, Uint8List> _pendingTelemetry = {};
@@ -20,14 +28,23 @@ class RequestTracker {
   Uint8List? _pendingLogin;
   Uint8List? _pendingStatus;
 
-  int _lastRequestTag = 0;
-  int _lastPacketTimestamp = 0;
+  int _lastPacketTimestamp;
 
-  /// Virtual wall-clock seconds that advance when two packets share a second.
+  /// Raise the high-water mark from persisted state after a restart.
+  void seedTimestamp(int timestamp) {
+    if (timestamp > _lastPacketTimestamp) _lastPacketTimestamp = timestamp;
+  }
+
+  /// Virtual wall-clock seconds that never move backwards.
+  ///
+  /// Peers reject timestamps they have already seen, so the wall clock alone is
+  /// not sufficient: its virtual offset is not persisted and `setTime` can move
+  /// it forward. Always emit at least one second past the last value used.
   int nextTimestamp() {
     var ts = clock.wallSeconds;
     if (ts <= _lastPacketTimestamp) ts = _lastPacketTimestamp + 1;
     _lastPacketTimestamp = ts;
+    onTimestampAdvanced?.call(ts);
     return ts;
   }
 
@@ -35,6 +52,7 @@ class RequestTracker {
   void noteTimestamp(int timestamp) {
     if (timestamp > _lastPacketTimestamp) {
       _lastPacketTimestamp = timestamp;
+      onTimestampAdvanced?.call(timestamp);
     }
   }
 
@@ -45,19 +63,21 @@ class RequestTracker {
     if (timestamp <= requestTimestamp) timestamp = requestTimestamp + 1;
     if (timestamp <= _lastPacketTimestamp) timestamp = _lastPacketTimestamp + 1;
     _lastPacketTimestamp = timestamp;
+    onTimestampAdvanced?.call(timestamp);
     return timestamp;
   }
 
   /// Virtual request tag that doesn't collide with an in-flight request.
+  ///
+  /// Tags double as the timestamp peers use for replay protection (login and
+  /// status), so they go through the same monotonic high-water mark.
   int nextTag() {
-    var tag = clock.wallSeconds;
-    if (tag <= _lastRequestTag) tag = _lastRequestTag + 1;
+    var tag = nextTimestamp();
     while (_pendingBinary.containsKey(tag) ||
         _pendingTelemetry.containsKey(tag) ||
         _pendingDiscovery.containsKey(tag)) {
-      tag++;
+      tag = nextTimestamp();
     }
-    _lastRequestTag = tag;
     return tag;
   }
 
@@ -133,7 +153,6 @@ class RequestTracker {
     _pendingBinary.clear();
     _pendingLogin = null;
     _pendingStatus = null;
-    _lastRequestTag = 0;
   }
 
   static Uint8List _prefix4(Uint8List pubkey) => Uint8List.fromList(pubkey

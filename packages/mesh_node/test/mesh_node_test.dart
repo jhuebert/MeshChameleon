@@ -1582,6 +1582,35 @@ void main() {
     );
   });
 
+  test('login timestamp outlives a restart and a reset wall clock', () async {
+    final store = InMemoryNodeStore();
+    await store.save(NodeState(
+      prefs: NodePrefs(),
+      lastOutboundTimestamp: 5000,
+    ));
+    final id = await LocalIdentity.fromSeed(Uint8List(32)..[0] = 33);
+    final link = FakeDeviceLink();
+    await link.connect();
+    final node = MeshNode(
+      identity: id,
+      link: link,
+      store: store,
+      clock: VirtualClock(
+        hostWallClock: () => DateTime.fromMillisecondsSinceEpoch(100 * 1000),
+      ),
+    )..start();
+    addTearDown(node.stop);
+    await node.load();
+
+    await node.addUpdateContact(Contact(
+      publicKey: bob.identity.publicKey,
+      name: 'bob',
+    ));
+    final result = await node.sendLogin(bob.identity.publicKey, 'pw');
+    expect(result.success, isTrue);
+    expect(result.expectedAck, greaterThan(5000));
+  });
+
   test(
       'virtual_time_change_does_not_expire_monotonic_dedup_or_change_host_radio_clock',
       () async {

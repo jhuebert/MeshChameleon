@@ -253,6 +253,28 @@ void main() {
       expect(tracker.nextTimestamp(), 201);
     });
 
+    test('a persisted high-water mark survives a reset wall clock', () {
+      final testClock = _TestClock(wall: 100);
+      final advanced = <int>[];
+      final tracker = RequestTracker(
+        clock: testClock.clock,
+        initialTimestamp: 5000,
+        onTimestampAdvanced: advanced.add,
+      );
+
+      // Wall time is far behind the value a peer already recorded.
+      expect(tracker.nextTimestamp(), 5001);
+      expect(tracker.nextTag(), 5002);
+      expect(advanced, [5001, 5002]);
+
+      tracker.noteTimestamp(8000);
+      expect(advanced.last, 8000);
+
+      // Simulate a later load of the persisted mark.
+      tracker.seedTimestamp(9000);
+      expect(tracker.nextTag(), 9001);
+    });
+
     test('reply timestamps advance past the request and last packet', () {
       final testClock = _TestClock(wall: 100);
       final tracker = RequestTracker(clock: testClock.clock);

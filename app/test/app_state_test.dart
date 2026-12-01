@@ -81,6 +81,24 @@ class _HandshakeFailLink extends FakeDeviceLink {
   }
 }
 
+/// Wait until [condition] holds instead of sleeping for a fixed window.
+///
+/// Parking and recovery write state to disk before they report a new phase, so
+/// a fixed delay is a race on a loaded test runner.
+Future<void> waitFor(
+  bool Function() condition, {
+  required String description,
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('timed out after ${timeout.inSeconds}s waiting for $description');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -864,7 +882,10 @@ void main() {
 
     link.failHandshake = true;
     link.simulateDrop();
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await waitFor(
+      () => link.passiveRequested,
+      description: 'the session to park and arm passive recovery',
+    );
 
     expect(bleApp.devicePhase, DeviceLinkPhase.waiting);
     expect(bleApp.proxyStatus, ProxyStatus.stopped);
@@ -877,7 +898,10 @@ void main() {
     // The companion is seen again; the OS-level request reconnects.
     link.failHandshake = false;
     await link.simulatePassiveConnect();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await waitFor(
+      () => bleApp.logs.any((line) => line.contains('Companion recovered')),
+      description: 'the parked session to recover',
+    );
 
     expect(bleApp.devicePhase, DeviceLinkPhase.connected);
     expect(bleApp.proxyStatus, ProxyStatus.running);
@@ -904,14 +928,20 @@ void main() {
 
     link.failHandshake = true;
     link.simulateDrop();
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    await waitFor(
+      () => link.passiveRequested,
+      description: 'the session to park and arm passive recovery',
+    );
 
     expect(bleApp.devicePhase, DeviceLinkPhase.waiting);
     expect(bleApp.lastSession!.recoveryServeProxy, isFalse);
 
     link.failHandshake = false;
     await link.simulatePassiveConnect();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await waitFor(
+      () => bleApp.logs.any((line) => line.contains('proxy remains stopped')),
+      description: 'the parked session to recover without the proxy',
+    );
 
     expect(bleApp.devicePhase, DeviceLinkPhase.connected);
     expect(bleApp.proxyStatus, ProxyStatus.stopped);
