@@ -93,7 +93,10 @@ class MeshNode extends CompanionBridge implements CliHost {
     _contactTable = ContactTable(clock: this.clock);
     _messageQueue = MessageQueue(maxQueueSize: maxQueueSize);
     _advertPathCache = AdvertPathCache();
-    _requests = RequestTracker(clock: this.clock);
+    _requests = RequestTracker(
+      clock: this.clock,
+      onTimestampAdvanced: _noteOutboundTimestamp,
+    );
     _deduper = PacketDeduper(clock: this.clock);
     _acks = AckTracker(
       scheduler: scheduler,
@@ -408,6 +411,16 @@ class MeshNode extends CompanionBridge implements CliHost {
 
   /// Monotonic time of the last [start], used for the uptime stat.
   int _startedAtMonotonicMillis = 0;
+
+  /// Persisted high-water mark for outbound protocol timestamps. Peers use
+  /// these for replay protection, so a clock reset must not move them back.
+  int _lastOutboundTimestamp = 0;
+
+  void _noteOutboundTimestamp(int timestamp) {
+    if (timestamp <= _lastOutboundTimestamp) return;
+    _lastOutboundTimestamp = timestamp;
+    _persist();
+  }
 
   /// Attach the raw RX listener. Call once the device link is connected.
   void start() {
@@ -1589,10 +1602,13 @@ class MeshNode extends CompanionBridge implements CliHost {
         queue: queue ?? _messageQueue.messages,
         advertPaths: advertPaths ?? _advertPaths,
         customSettings: customSettings ?? _customVars,
+        lastOutboundTimestamp: _lastOutboundTimestamp,
       );
 
   void _applyState(NodeState state) {
     prefs.copyFrom(state.prefs);
+    _lastOutboundTimestamp = state.lastOutboundTimestamp;
+    _requests.seedTimestamp(state.lastOutboundTimestamp);
     _contactTable.replacePersistent(state.contacts);
     _channels
       ..clear()

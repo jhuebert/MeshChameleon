@@ -140,6 +140,21 @@ void main() {
       expect(legacyDecoded.queue.last.channelDataType, 0x1234);
     });
 
+    test('the outbound timestamp high-water mark round-trips', () {
+      final state = NodeState(
+        prefs: NodePrefs(),
+        lastOutboundTimestamp: 1790000000,
+      );
+      final json = state.toJson();
+      expect(json['last_outbound_timestamp'], 1790000000);
+      expect(NodeState.fromJson(json).lastOutboundTimestamp, 1790000000);
+
+      // Older released files have no such field and load with a zero mark.
+      final legacy = jsonDecode(jsonEncode(json)) as Map<String, Object?>;
+      legacy.remove('last_outbound_timestamp');
+      expect(NodeState.fromJson(legacy).lastOutboundTimestamp, 0);
+    });
+
     test('a JSON document with no version still loads as legacy v1', () {
       final decoded = NodeState.fromJson(<String, Object?>{});
       expect(decoded.contacts, isEmpty);

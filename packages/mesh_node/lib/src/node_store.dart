@@ -54,6 +54,7 @@ class NodeState {
     List<QueuedMessage>? queue,
     Map<String, AdvertPath>? advertPaths,
     Map<String, String>? customSettings,
+    this.lastOutboundTimestamp = 0,
   })  : prefs = NodePrefs()..copyFrom(prefs),
         contacts = [
           for (final c in contacts ?? const <Contact>[]) c.clone(),
@@ -86,6 +87,12 @@ class NodeState {
   /// Provider-backed virtual sensor settings (not an arbitrary dictionary).
   final Map<String, String> customSettings;
 
+  /// Highest outbound protocol timestamp this identity has emitted.
+  ///
+  /// Peers use this timestamp for replay protection, so it must keep increasing
+  /// even when the virtual wall clock is set back or restarts from host time.
+  final int lastOutboundTimestamp;
+
   /// UTF-8 byte length of the compact canonical serialization. This is the
   /// deterministic virtual storage usage, independent of file formatting.
   int get storageBytes => utf8.encode(jsonEncode(toJson())).length;
@@ -97,6 +104,7 @@ class NodeState {
         queue: queue,
         advertPaths: advertPaths,
         customSettings: customSettings,
+        lastOutboundTimestamp: lastOutboundTimestamp,
       );
 
   /// Copy with one or more groups replaced. Every group is deep-copied by the
@@ -108,6 +116,7 @@ class NodeState {
     List<QueuedMessage>? queue,
     Map<String, AdvertPath>? advertPaths,
     Map<String, String>? customSettings,
+    int? lastOutboundTimestamp,
   }) =>
       NodeState(
         prefs: prefs ?? this.prefs,
@@ -116,6 +125,8 @@ class NodeState {
         queue: queue ?? this.queue,
         advertPaths: advertPaths ?? this.advertPaths,
         customSettings: customSettings ?? this.customSettings,
+        lastOutboundTimestamp:
+            lastOutboundTimestamp ?? this.lastOutboundTimestamp,
       );
 
   factory NodeState.fromJson(Map<String, Object?> json) {
@@ -170,6 +181,7 @@ class NodeState {
       queue: queue,
       advertPaths: advertPaths,
       customSettings: customSettings,
+      lastOutboundTimestamp: _int(json['last_outbound_timestamp']),
     );
   }
 
@@ -187,6 +199,7 @@ class NodeState {
                 <String, Object?>{'key': e.key, ..._advertPathToJson(e.value)})
             .toList(),
         'custom_settings': customSettings,
+        'last_outbound_timestamp': lastOutboundTimestamp,
       };
 }
 
