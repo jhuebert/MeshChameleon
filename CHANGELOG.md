@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+later
+
 ## [1.1.0] - 2026-11-26
 
 MeshChameleon 1.1.0 brings desktop builds to Linux, macOS and Windows alongside Android, adds BLE on macOS and Linux, and simplifies the control panel.
